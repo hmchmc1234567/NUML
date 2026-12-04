@@ -1,0 +1,314 @@
+#include "NumlParser.h"
+#include <cmath>
+#include <cstddef>
+#include <memory>
+#include <string>
+#include <stdexcept>
+#include <unordered_map>
+#include <charconv>
+#include <system_error>
+#include "NumlToken.h"
+#include "NumlElement.h"
+#include "NumlDocument.h"
+#include "NumlRoot.h"
+#include "NumlWindow.h"
+#include "NumlText.h"
+#include "NumlTimer.h"
+
+template<class T, class U>
+static std::unique_ptr<T> CastUnique(std::unique_ptr<U>& src) {
+	if (auto* raw = dynamic_cast<T*>(src.get()))
+		return std::unique_ptr<T>(static_cast<T*>(src.release()));
+	return nullptr;
+}
+
+NumlParserException::NumlParserException(NumlParserExceptionType type, size_t row, size_t col, std::string msg_)
+	: type(type), row(row), col(col) {
+	msg = ("row " + std::to_string(row) + ", col " + std::to_string(col) + ", parser error: " + std::move(msg_));
+}
+
+NumlParser::NumlParser(const std::vector<NumlToken>& src) : src(src) {}
+NumlParser::NumlParser(std::vector<NumlToken>&& src) : src(std::move(src)) {}
+
+size_t NumlParserException::GetRow() const {
+	return row;
+}
+size_t NumlParserException::GetCol() const {
+	return col;
+}
+const char* NumlParserException::what() const noexcept {
+	return msg.c_str();
+}
+
+std::unique_ptr<NumlDocument> NumlParser::Parse() {
+	if (src.empty())
+		ThrowException(NumlParserExceptionType::InvalidRootElement, 1, 1, "File is empty");
+	const NumlToken& r = src[pos];
+	if (r.name != "numl")
+		ThrowException(NumlParserExceptionType::InvalidRootElement, r.row, r.col, "Root element must be <numl>");
+	if (r.type == NumlTokenType::TagClose) {
+		std::string errorMsg = "Unexpected closing tag </" + r.name + ">";
+		ThrowException(NumlParserExceptionType::MismatchedTag, r.row, r.col, errorMsg);
+	}
+	Consume();
+	auto document = std::make_unique<NumlDocument>();
+	auto root = document->GetRoot();
+	while (pos < src.size() && src[pos].type != NumlTokenType::TagClose) {
+		const NumlToken& t = src[pos];
+		auto elem = ParseElement(document.get());
+		if (auto window = CastUnique<NumlWindow>(elem))	root->AddChild(std::move(window));
+		else if (auto res = CastUnique<NumlResource>(elem)) root->AddResource(std::move(res));
+		else ThrowException(
+			NumlParserExceptionType::InvalidSecondaryElement,
+			t.row, t.col, "Secondary element must be <window> or resource");
+	}
+	ExpectClose(r);
+	if (pos < src.size()) {
+		const NumlToken& t = src[pos];
+		ThrowException(NumlParserExceptionType::TrailingTokens, t.row, t.col, "File has trailing tokens");
+	}
+	return document;
+}
+
+bool NumlParser::ParseBool(const NumlToken& t) {
+	if (t.value == "true" || t.value == "1") return true;
+	if (t.value == "false" || t.value == "0") return false;
+	std::string errorMsg = "'" + t.value + "' is not a boolean";
+	ThrowException(NumlParserExceptionType::InvalidAttributeValue, t.row, t.col, errorMsg);
+}
+int NumlParser::ParseInt(const NumlToken& t) {
+	int res;
+	const char* start = t.value.data();
+	const char* end = start + t.value.size();
+	auto [ptr, ec] = std::from_chars(start, end, res);
+	if (ec == std::errc::invalid_argument) {
+		std::string errorMsg = "'" + t.value + "' is not a number";
+		ThrowException(NumlParserExceptionType::InvalidAttributeValue, t.row, t.col, errorMsg);
+	}
+	if (ec == std::errc::result_out_of_range) {
+		std::string errorMsg = "'" + t.value + "' is out of range";
+		ThrowException(NumlParserExceptionType::InvalidAttributeValue, t.row, t.col, errorMsg);
+	}
+	if (ptr != end) {
+		std::string errorMsg = "'" + t.value + "' is not a number";
+		ThrowException(NumlParserExceptionType::InvalidAttributeValue, t.row, t.col, errorMsg);
+	}
+	return res;
+}
+unsigned int NumlParser::ParseUint(const NumlToken& t) {
+	unsigned int res;
+	const char* start = t.value.data();
+	const char* end = start + t.value.size();
+	auto [ptr, ec] = std::from_chars(start, end, res);
+	if (ec == std::errc::invalid_argument) {
+		std::string errorMsg = "'" + t.value + "' is not a non-negative number";
+		ThrowException(NumlParserExceptionType::InvalidAttributeValue, t.row, t.col, errorMsg);
+	}
+	if (ec == std::errc::result_out_of_range) {
+		std::string errorMsg = "'" + t.value + "' is out of range";
+		ThrowException(NumlParserExceptionType::InvalidAttributeValue, t.row, t.col, errorMsg);
+	}
+	if (ptr != end) {
+		std::string errorMsg = "'" + t.value + "' is not a non-negative number";
+		ThrowException(NumlParserExceptionType::InvalidAttributeValue, t.row, t.col, errorMsg);
+	}
+	return res;
+}
+
+std::unique_ptr<NumlElement> NumlParser::ParseElement(NumlDocument* document) {
+	const NumlToken& t = src[pos];
+	if (t.name == "window")	return ParseWindow(document);
+	else if (t.name == "text") return ParseText(document);
+	else if (t.name == "timer") return ParseTimer(document);
+	else {
+		std::string errorMsg = "Unknown tag <" + t.name + ">";
+		ThrowException(NumlParserExceptionType::UnknownTag, t.row, t.col, errorMsg);
+	}
+}
+std::unique_ptr<NumlElement> NumlParser::ParseWindow(NumlDocument* document) {
+	const NumlToken& t = src[pos];
+	Consume();
+	std::unordered_map<std::string, NumlToken> attrMap;
+	while (pos < src.size() && src[pos].type == NumlTokenType::Attribute) {
+		const NumlToken& attr = src[pos];
+		if (attrMap.find(attr.name) != attrMap.end()) {
+			std::string errorMsg = "Duplicate attribute '" + attr.name + "'";
+			ThrowException(NumlParserExceptionType::DuplicateAttribute, attr.row, attr.col, errorMsg);
+		}
+		attrMap[attr.name] = attr;
+		Consume();
+	}
+	std::unique_ptr<NumlWindow> window;
+	if (attrMap.find("id") == attrMap.end()) window = std::make_unique<NumlWindow>();
+	else {
+		const NumlToken& id = attrMap["id"];
+		if (id.value.empty())
+			ThrowException(NumlParserExceptionType::InvalidAttributeValue, id.row, id.col, "Id must not be empty");
+		window = std::make_unique<NumlWindow>(id.value);
+		if (!document->AddElementById(window.get())) {
+			std::string errorMsg = "Duplicate id '" + id.value + "'";
+			ThrowException(NumlParserExceptionType::DuplicateId, id.row, id.col, errorMsg);
+		}
+	}
+	for (const auto& [name, value] : attrMap) {
+		if (name == "id") continue;
+		if (name == "left") window->SetLeft(ParseInt(value));
+		else if (name == "top") window->SetTop(ParseInt(value));
+		else if (name == "width") {
+			unsigned int width = ParseUint(value);
+			if (width > INT_MAX)
+				ThrowException(
+					NumlParserExceptionType::InvalidAttributeValue,
+					value.row, value.col, "Attribute 'width' of <window> must be within [0, 2147483647]");
+			window->SetWidth(width);
+		}
+		else if (name == "height") {
+			unsigned int height = ParseUint(value);
+			if (height > INT_MAX)
+				ThrowException(
+					NumlParserExceptionType::InvalidAttributeValue,
+					value.row, value.col, "Attribute 'height' of <window> must be within [0, 2147483647]");
+			window->SetHeight(height);
+		}
+		else if (name == "visible") window->SetVisible(ParseBool(value));
+		else {
+			std::string errorMsg = "Unknown attribute '" + value.name + "' for element <window>";
+			ThrowException(NumlParserExceptionType::UnknownAttribute, value.row, value.col, errorMsg);
+		}
+	}
+	while (pos < src.size() && src[pos].type != NumlTokenType::TagClose) {
+		const NumlToken& o = src[pos];
+		auto elem = ParseElement(document);
+		if (auto item = CastUnique<NumlItem>(elem)) window->AddChild(std::move(item));
+		else if (auto res = CastUnique<NumlResource>(elem)) window->AddResource(std::move(res));
+		else {
+			std::string errorMsg = "Internal exception at " __FILE__ ": line " + std::to_string(__LINE__);
+			ThrowException(NumlParserExceptionType::InternalException, o.row, o.col, errorMsg);
+		}
+	}
+	ExpectClose(t);
+	return window;
+}
+std::unique_ptr<NumlElement> NumlParser::ParseText(NumlDocument* document) {
+	const NumlToken& t = src[pos];
+	Consume();
+	std::unordered_map<std::string, NumlToken> attrMap;
+	while (pos < src.size() && src[pos].type == NumlTokenType::Attribute) {
+		const NumlToken& attr = src[pos];
+		if (attrMap.find(attr.name) != attrMap.end()) {
+			std::string errorMsg = "Duplicate attribute '" + attr.name + "'";
+			ThrowException(NumlParserExceptionType::DuplicateAttribute, attr.row, attr.col, errorMsg);
+		}
+		attrMap[attr.name] = attr;
+		Consume();
+	}
+	std::unique_ptr<NumlText> text;
+	if (attrMap.find("id") == attrMap.end()) text = std::make_unique<NumlText>();
+	else {
+		const NumlToken& id = attrMap["id"];
+		if (id.value.empty())
+			ThrowException(NumlParserExceptionType::InvalidAttributeValue, id.row, id.col, "Id must not be empty");
+		text = std::make_unique<NumlText>(id.value);
+		if (!document->AddElementById(text.get())) {
+			std::string errorMsg = "Duplicate id '" + id.value + "'";
+			ThrowException(NumlParserExceptionType::DuplicateId, id.row, id.col, errorMsg);
+		}
+	}
+	for (const auto& [name, value] : attrMap) {
+		if (name == "id") continue;
+		if (name == "left") text->SetLeft(ParseInt(value));
+		else if (name == "top") text->SetTop(ParseInt(value));
+		else if (name == "width") {
+			unsigned int width = ParseUint(value);
+			if (width > INT_MAX)
+				ThrowException(
+					NumlParserExceptionType::InvalidAttributeValue,
+					value.row, value.col, "Attribute 'width' of <text> must be within [0, 2147483647]");
+			text->SetWidth(width);
+		}
+		else if (name == "height") {
+			unsigned int height = ParseUint(value);
+			if (height > INT_MAX)
+				ThrowException(
+					NumlParserExceptionType::InvalidAttributeValue,
+					value.row, value.col, "Attribute 'height' of <text> must be within [0, 2147483647]");
+			text->SetHeight(height);
+		}
+		else if (name == "data") text->SetData(value.value);
+		else {
+			std::string errorMsg = "Unknown attribute '" + value.name + "' for element <text>";
+			ThrowException(NumlParserExceptionType::UnknownAttribute, value.row, value.col, errorMsg);
+		}
+	}
+	while (pos < src.size() && src[pos].type != NumlTokenType::TagClose) {
+		const NumlToken& o = src[pos];
+		auto elem = ParseElement(document);
+		if (auto item = CastUnique<NumlItem>(elem)) text->AddChild(std::move(item));
+		else if (auto res = CastUnique<NumlResource>(elem)) text->AddResource(std::move(res));
+		else {
+			std::string errorMsg = "Internal exception at " __FILE__ ": line " + std::to_string(__LINE__);
+			ThrowException(NumlParserExceptionType::InternalException, o.row, o.col, errorMsg);
+		}
+	}
+	ExpectClose(t);
+	return text;
+}
+std::unique_ptr<NumlElement> NumlParser::ParseTimer(NumlDocument* document) {
+	const NumlToken& t = src[pos];
+	Consume();
+	std::unordered_map<std::string, NumlToken> attrMap;
+	while (pos < src.size() && src[pos].type == NumlTokenType::Attribute) {
+		const NumlToken& attr = src[pos];
+		if (attrMap.find(attr.name) != attrMap.end()) {
+			std::string errorMsg = "Duplicate attribute '" + attr.name + "'";
+			ThrowException(NumlParserExceptionType::DuplicateAttribute, attr.row, attr.col, errorMsg);
+		}
+		attrMap[attr.name] = attr;
+		Consume();
+	}
+	std::unique_ptr<NumlTimer> timer;
+	if (attrMap.find("id") == attrMap.end()) timer = std::make_unique<NumlTimer>();
+	else {
+		const NumlToken& id = attrMap["id"];
+		if (id.value.empty())
+			ThrowException(NumlParserExceptionType::InvalidAttributeValue, id.row, id.col, "Id must not be empty");
+		timer = std::make_unique<NumlTimer>(id.value);
+		if (!document->AddElementById(timer.get())) {
+			std::string errorMsg = "Duplicate id '" + id.value + "'";
+			ThrowException(NumlParserExceptionType::DuplicateId, id.row, id.col, errorMsg);
+		}
+	}
+	for (const auto& [name, value] : attrMap) {
+		if (name == "id") continue;
+		else if (name == "interval") timer->SetInterval(ParseUint(value));
+		else {
+			std::string errorMsg = "Unknown attribute '" + value.name + "' for element <text>";
+			ThrowException(NumlParserExceptionType::UnknownAttribute, value.row, value.col, errorMsg);
+		}
+	}
+	ExpectClose(t);
+	return timer;
+}
+void NumlParser::Consume() {
+	if (pos >= src.size()) return;
+	++pos;
+}
+[[noreturn]] void NumlParser::ThrowException(NumlParserExceptionType type, size_t r, size_t c, const std::string& msg) const {
+	throw NumlParserException(type, r, c, msg);
+}
+void NumlParser::ExpectClose(const NumlToken& open) {
+	if (pos >= src.size()) {
+		std::string errorMsg = "Element <" + open.name + "> is never closed";
+		ThrowException(NumlParserExceptionType::UnclosedElement, open.row, open.col, errorMsg);
+	}
+	const NumlToken& close = src[pos];
+	if (close.type != NumlTokenType::TagClose) {
+		std::string errorMsg = "Expected </" + open.name + ">, but got <" + close.name + ">";
+		ThrowException(NumlParserExceptionType::MismatchedTag, close.row, close.col, errorMsg);
+	}
+	if (close.name != open.name) {
+		std::string errorMsg = "Expected </" + open.name + ">, but got </" + close.name + ">";
+		ThrowException(NumlParserExceptionType::MismatchedTag, close.row, close.col, errorMsg);
+	}
+	Consume();
+}
