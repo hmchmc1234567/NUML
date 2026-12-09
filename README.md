@@ -1,6 +1,6 @@
 # NUML (New Ui Markup Language) Document dev.0.3
 
-[B站视频链接](https://www.bilibili.com/video/BV1fFkxz4E1B/?spm_id_from=333.1387.0.0)
+[B站视频链接](https://www.bilibili.com/video/BV1bpCezqEDX/)
 
 ## 本版bug修复
 
@@ -11,6 +11,7 @@
 
 1. `<rectangle>`元素
 2. `<text>`元素的`color`属性
+3. `<timer>`元素的`Repeat`方法
 
 ## 语法
 
