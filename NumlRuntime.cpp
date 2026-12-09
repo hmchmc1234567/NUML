@@ -14,14 +14,45 @@
 #include "NumlRoot.h"
 #include "NumlWindow.h"
 #include "NumlText.h"
+#include "NumlRectangle.h"
 #include "NumlEncodingTools.h"
 
 static constexpr wchar_t kWindowClass[] = L"NUML_WINDOW";
+static constexpr wchar_t kMsgHostClass[] = L"NUML_MSG_HOST";
+static constexpr auto kWindowStyle = WS_OVERLAPPEDWINDOW;
+
+static void RenderChildren(
+	ID2D1HwndRenderTarget* target, ID2D1SolidColorBrush* brush,
+	const NumlItem* item, FLOAT left, FLOAT top, IDWriteTextFormat* format) {
+	for (auto& child : item->GetChildren()) {
+		if (dynamic_cast<NumlWindow*>(child.get())) continue;
+		if (!child->GetVisible()) continue;
+		const FLOAT offsetLeft = left + child->GetLeft();
+		const FLOAT offsetTop = top + child->GetTop();
+		const auto rect = D2D1::RectF(
+			offsetLeft, offsetTop,
+			offsetLeft + child->GetWidth(), offsetTop + child->GetHeight());
+		if (auto* text = dynamic_cast<NumlText*>(child.get())) {
+			const auto& [r, g, b] = text->GetColor();
+			brush->SetColor(D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f));
+			std::wstring ws(text->GetData().size() + 1, L'\0');
+			size_t n = NumlUtf8ToWide(text->GetData().c_str(), ws.data(), ws.size());
+			ws.resize(n ? n - 1 : 0);
+			target->DrawTextW(ws.c_str(), static_cast<UINT32>(ws.size()), format, rect, brush);
+		}
+		if (auto* rectangle = dynamic_cast<NumlRectangle*>(child.get())) {
+			const auto& [r, g, b] = rectangle->GetColor();
+			brush->SetColor(D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f));
+			target->FillRectangle(rect, brush);
+		}
+		RenderChildren(target, brush, child.get(), offsetLeft, offsetTop, format);
+	}
+}
 
 struct NumlRuntime::Slot {
 	const NumlWindow* window = nullptr;
 	NumlRuntime* self = nullptr;
-	Microsoft::WRL::ComPtr<ID2D1HwndRenderTarget> rt;
+	Microsoft::WRL::ComPtr<ID2D1HwndRenderTarget> target;
 	Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush;
 };
 
@@ -37,16 +68,31 @@ bool NumlRuntime::Init() {
 	wc.hInstance = hInst;
 	wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
 	wc.lpszClassName = kWindowClass;
-	if (!RegisterClassExW(&wc)) return false;
-	if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, &factory))) return false;
+	WNDCLASSEXW mhc = { sizeof(mhc) };
+	mhc.lpfnWndProc = MsgHostProc;
+	mhc.hInstance = hInst;
+	mhc.lpszClassName = kMsgHostClass;
+	if (!RegisterClassExW(&wc) || !RegisterClassExW(&mhc)) {
+		Shutdown();
+		return false;
+	}
+	if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, &factory))) {
+		Shutdown();
+		return false;
+	}
 	if (FAILED(DWriteCreateFactory(
 		DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
-		reinterpret_cast<IUnknown**>(&dwrite)))) return false;
-	HRESULT hr = dwrite->CreateTextFormat(
+		reinterpret_cast<IUnknown**>(&dwrite)))) {
+		Shutdown();
+		return false;
+	}
+	if (FAILED(dwrite->CreateTextFormat(
 		L"Segoe UI", nullptr,
 		DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
-		9.0f * 96.0f / 72.0f, L"", &textFormat);
-	if (FAILED(hr)) return false;
+		9.0f * 96.0f / 72.0f, L"", &textFormat))) {
+		Shutdown();
+		return false;
+	}
 	textFormat->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
 	return true;
 }
@@ -54,25 +100,29 @@ bool NumlRuntime::Init() {
 bool NumlRuntime::Realize(const NumlRoot* root) {
 	if (!root || root->GetChildren().empty()) return false;
 	if (!natives.empty()) return false;
-	RealizeChildren(root, nullptr);
+	if (!RealizeChildren(root, nullptr)) {
+		Shutdown();
+		return false;
+	}
 	return true;
 }
 
+void NumlRuntime::OnGeneralChanged(const NumlItem* item) {
+	auto it = owners.find(item);
+	if (it != owners.end()) InvalidateRect(it->second, nullptr, FALSE);
+}
 void NumlRuntime::OnGeometryChanged(const NumlItem* item) {
 	if (auto window = dynamic_cast<const NumlWindow*>(item)) {
 		auto it = natives.find(window);
 		if (it == natives.end()) return;
 		RECT rect = { 0, 0, item->GetWidth(), item->GetHeight() };
-		AdjustWindowRect(&rect, WS_OVERLAPPEDWINDOW, FALSE);
+		AdjustWindowRect(&rect, kWindowStyle, FALSE);
 		SetWindowPos(it->second, nullptr,
 			item->GetLeft(), item->GetTop(),
 			rect.right - rect.left, rect.bottom - rect.top,
 			SWP_NOZORDER | SWP_NOACTIVATE);
 	}
-	else {
-		auto it = owners.find(item);
-		if (it != owners.end()) InvalidateRect(it->second, nullptr, FALSE);
-	}
+	else OnGeneralChanged(item);
 }
 void NumlRuntime::OnVisibleChanged(const NumlItem* item) {
 	if (auto window = dynamic_cast<const NumlWindow*>(item)) {
@@ -80,17 +130,14 @@ void NumlRuntime::OnVisibleChanged(const NumlItem* item) {
 		if (it == natives.end()) return;
 		ShowWindow(it->second, item->GetVisible() ? SW_SHOW : SW_HIDE);
 	}
-	else {
-		auto it = owners.find(item);
-		if (it != owners.end()) InvalidateRect(it->second, nullptr, FALSE);
-	}
+	else OnGeneralChanged(item);
 }
 
 void NumlRuntime::Shutdown() {
 	shutdownOk = true;
 	std::vector<HWND> hWndList;
 	hWndList.reserve(natives.size());
-	for (auto& kv : natives) hWndList.push_back(kv.second);
+	for (auto& [k, v] : natives) hWndList.push_back(v);
 	for (HWND hWnd : hWndList) if (IsWindow(hWnd)) DestroyWindow(hWnd);
 	natives.clear();
 	owners.clear();
@@ -108,6 +155,11 @@ void NumlRuntime::Shutdown() {
 		dwrite->Release();
 		dwrite = nullptr;
 	}
+	if (globalMsgHost) {
+		DestroyWindow(globalMsgHost);
+		globalMsgHost = nullptr;
+	}
+	shutdownOk = false;
 }
 
 int NumlRuntime::Run() {
@@ -129,9 +181,9 @@ void NumlRuntime::SetSlot(HWND hWnd, Slot* slot) {
 }
 
 HWND NumlRuntime::CreateNative(const NumlWindow* window, HWND owner) {
-	DWORD style = WS_OVERLAPPEDWINDOW | (window->GetVisible() ? WS_VISIBLE : 0);
+	DWORD style = kWindowStyle | (window->GetVisible() ? WS_VISIBLE : 0);
 	RECT rect = { 0, 0, window->GetWidth(), window->GetHeight() };
-	AdjustWindowRect(&rect, WS_OVERLAPPEDWINDOW, FALSE);
+	AdjustWindowRect(&rect, kWindowStyle, FALSE);
 	HWND hWnd = CreateWindowExW(
 		0, kWindowClass, L"NUML", style,
 		window->GetLeft(), window->GetTop(),
@@ -143,27 +195,39 @@ HWND NumlRuntime::CreateNative(const NumlWindow* window, HWND owner) {
 	return hWnd;
 }
 
-void NumlRuntime::RealizeChildren(const NumlItem* item, HWND owner) {
+bool NumlRuntime::RealizeChildren(const NumlItem* item, HWND owner) {
 	for (auto& child : item->GetChildren()) {
 		if (auto* window = dynamic_cast<NumlWindow*>(child.get())) {
 			HWND hWnd = CreateNative(window, owner);
-			if (!hWnd) continue;
+			if (!hWnd) return false;
 			window->rt = this;
 			hWnds[hWnd] = window;
-			RealizeChildren(window, hWnd);
+			if (!RealizeChildren(window, hWnd)) return false;
 		}
 		else {
+			if (!owner) return false;
 			child->rt = this;
 			if (owner) owners[child.get()] = owner;
-			RealizeChildren(child.get(), owner);
+			if (!RealizeChildren(child.get(), owner)) return false;
 		}
 	}
 	for (auto& resource : item->GetResources()) {
 		if (auto* timer = dynamic_cast<NumlTimer*>(resource.get())) {
+			if (!owner) {
+				if (!globalMsgHost) {
+					globalMsgHost = CreateWindowExW(
+						0, kMsgHostClass, L"", 0,
+						0, 0, 0, 0,
+						HWND_MESSAGE, nullptr, hInst, nullptr);
+					if (!globalMsgHost) return false;
+					SetWindowLongPtrW(globalMsgHost, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+				}
+			}
 			timer->rt = this;
-			timers.emplace(timer, TimerReg{ owner, nullptr });
+			timers[timer] = TimerReg{ owner ? owner : globalMsgHost, 0, nullptr };
 		}
 	}
+	return true;
 }
 
 LRESULT CALLBACK NumlRuntime::ChildProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
@@ -175,39 +239,25 @@ LRESULT CALLBACK NumlRuntime::ChildProc(HWND hWnd, UINT msg, WPARAM wParam, LPAR
 		if (slot) {
 			RECT rect;
 			GetClientRect(hWnd, &rect);
-			if (!slot->rt) {
+			if (!slot->target) {
 				slot->self->factory->CreateHwndRenderTarget(
 					D2D1::RenderTargetProperties(),
 					D2D1::HwndRenderTargetProperties(hWnd, D2D1::SizeU(rect.right, rect.bottom)),
-					slot->rt.GetAddressOf());
-				if (slot->rt)
-					slot->rt->CreateSolidColorBrush(
+					slot->target.GetAddressOf());
+				if (slot->target)
+					slot->target->CreateSolidColorBrush(
 						D2D1::ColorF(D2D1::ColorF::Black), slot->brush.GetAddressOf());
 			}
-			if (slot->rt) {
-				slot->rt->BeginDraw();
-				slot->rt->Clear(D2D1::ColorF(D2D1::ColorF::White));
-				if (slot->brush) {
-					for (auto& child : slot->window->GetChildren()) {
-						if (auto text = dynamic_cast<NumlText*>(child.get())) {
-							if (!child->GetVisible()) continue;
-							std::wstring ws(text->GetData().size() + 1, L'\0');
-							size_t n = NumlUtf8ToWide(text->GetData().c_str(), ws.data(), ws.size());
-							ws.resize(n ? n - 1 : 0);
-							slot->rt->DrawTextW(
-								ws.c_str(), static_cast<UINT32>(ws.size()),
-								slot->self->textFormat, D2D1::RectF(
-									static_cast<FLOAT>(text->GetLeft()),
-									static_cast<FLOAT>(text->GetTop()),
-									static_cast<FLOAT>(text->GetLeft() + text->GetWidth()),
-									static_cast<FLOAT>(text->GetTop() + text->GetHeight())),
-								slot->brush.Get());
-						}
-					}
-				}
-				HRESULT hr = slot->rt->EndDraw();
+			if (slot->target) {
+				slot->target->BeginDraw();
+				slot->target->Clear(D2D1::ColorF(D2D1::ColorF::White));
+				if (slot->brush)
+					RenderChildren(
+						slot->target.Get(), slot->brush.Get(),
+						slot->window, 0.f, 0.f, slot->self->textFormat);
+				HRESULT hr = slot->target->EndDraw();
 				if (hr == D2DERR_RECREATE_TARGET) {
-					slot->rt.Reset();
+					slot->target.Reset();
 					slot->brush.Reset();
 				}
 			}
@@ -217,19 +267,32 @@ LRESULT CALLBACK NumlRuntime::ChildProc(HWND hWnd, UINT msg, WPARAM wParam, LPAR
 	}
 	case WM_TIMER: {
 		auto* timer = reinterpret_cast<const NumlTimer*>(wParam);
-		KillTimer(hWnd, wParam);
 		if (!slot) return 0;
-		auto& self = *slot->self;
-		auto it = self.timers.find(timer);
-		if (it == self.timers.end()) return 0;
-		auto fn = std::move(it->second.fn);
-		self.timers.erase(it);
-		if (fn) {
-			try {
-				fn();
+		auto* self = slot->self;
+		auto it = self->timers.find(timer);
+		if (it == self->timers.end()) return 0;
+		if (it->second.remainder > 0 && !(--it->second.remainder)) {
+			KillTimer(hWnd, wParam);
+			auto fn = std::move(it->second.fn);
+			it->second.fn = nullptr;
+			if (fn) {
+				try {
+					fn();
+				}
+				catch (...) {
+					OutputDebugStringW(L"Timer callback threw");
+				}
 			}
-			catch (...) {
-				OutputDebugStringW(L"Timer callback threw\n");
+		}
+		else {
+			auto fn = it->second.fn;
+			if (fn) {
+				try {
+					fn();
+				}
+				catch (...) {
+					OutputDebugStringW(L"Timer callback threw");
+				}
 			}
 		}
 		InvalidateRect(hWnd, nullptr, FALSE);
@@ -246,7 +309,7 @@ LRESULT CALLBACK NumlRuntime::ChildProc(HWND hWnd, UINT msg, WPARAM wParam, LPAR
 		}
 		break;
 	case WM_SIZE:
-		if (slot && slot->rt) slot->rt->Resize(D2D1::SizeU(LOWORD(lParam), HIWORD(lParam)));
+		if (slot && slot->target) slot->target->Resize(D2D1::SizeU(LOWORD(lParam), HIWORD(lParam)));
 		if (slot && wParam != SIZE_MINIMIZED) {
 			auto it = slot->self->hWnds.find(hWnd);
 			if (it != slot->self->hWnds.end()) {
@@ -269,6 +332,10 @@ LRESULT CALLBACK NumlRuntime::ChildProc(HWND hWnd, UINT msg, WPARAM wParam, LPAR
 				if (it->second == hWnd) it = slot->self->owners.erase(it);
 				else ++it;
 			}
+			for (auto it = slot->self->timers.begin(); it != slot->self->timers.end(); ) {
+				if (it->second.hWnd == hWnd) it = slot->self->timers.erase(it);
+				else ++it;
+			}
 			if (slot->self->natives.empty() && !slot->self->shutdownOk) PostQuitMessage(0);
 			SetWindowLongPtrW(hWnd, GWLP_USERDATA, 0);
 			delete slot;
@@ -277,14 +344,57 @@ LRESULT CALLBACK NumlRuntime::ChildProc(HWND hWnd, UINT msg, WPARAM wParam, LPAR
 	}
 	return DefWindowProcW(hWnd, msg, wParam, lParam);
 }
+LRESULT CALLBACK NumlRuntime::MsgHostProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+	switch (msg) {
+	case WM_TIMER: {
+		auto* timer = reinterpret_cast<const NumlTimer*>(wParam);
+		auto* self = reinterpret_cast<NumlRuntime*>(GetWindowLongPtrW(hWnd, GWLP_USERDATA));
+		if (!self) return 0;
+		auto it = self->timers.find(timer);
+		if (it == self->timers.end()) return 0;
+		if (it->second.remainder > 0 && !(--it->second.remainder)) {
+			KillTimer(hWnd, wParam);
+			auto fn = std::move(it->second.fn);
+			it->second.fn = nullptr;
+			if (fn) {
+				try {
+					fn();
+				}
+				catch (...) {
+					OutputDebugStringW(L"Timer callback threw");
+				}
+			}
+		}
+		else {
+			auto fn = it->second.fn;
+			if (fn) {
+				try {
+					fn();
+				}
+				catch (...) {
+					OutputDebugStringW(L"Timer callback threw");
+				}
+			}
+		}
+		for (auto& [k, v] : self->natives) InvalidateRect(v, nullptr, FALSE);
+		return 0;
+	}
+	}
+	return DefWindowProcW(hWnd, msg, wParam, lParam);
+}
 
-bool NumlRuntime::StartTimer(const NumlTimer* timer, std::function<void()> fn) {
+bool NumlRuntime::StartTimer(const NumlTimer* timer, int times, std::function<void()> fn) {
 	auto it = timers.find(timer);
 	if (it == timers.end()) return false;
-	UINT interval = timer->interval;
-	if (!SetTimer(
-		it->second.hWnd, reinterpret_cast<UINT_PTR>(timer),
-		interval, nullptr)) return false;
+	auto id = reinterpret_cast<UINT_PTR>(timer);
+	if (!times) {
+		KillTimer(it->second.hWnd, id);
+		it->second.fn = nullptr;
+		it->second.remainder = 0;
+		return true;
+	}
+	else if (!SetTimer(it->second.hWnd, id, timer->GetInterval(), nullptr)) return false;
 	it->second.fn = std::move(fn);
+	it->second.remainder = times;
 	return true;
 }

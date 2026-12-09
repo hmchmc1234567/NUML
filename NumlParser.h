@@ -7,6 +7,7 @@
 #include <memory>
 #include <utility>
 #include <vector>
+#include <tuple>
 #include "NumlToken.h"
 #include "NumlElement.h"
 #include "NumlDocument.h"
@@ -21,8 +22,7 @@ enum class NumlParserExceptionType {
 	UnknownAttribute,
 	DuplicateAttribute,
 	DuplicateId,
-	InvalidAttributeValue,
-	InternalException
+	InvalidAttributeValue
 };
 
 class NumlParserException : public std::exception {
@@ -46,9 +46,11 @@ private:
 	bool ParseBool(const NumlToken&);
 	int ParseInt(const NumlToken&);
 	unsigned int ParseUint(const NumlToken&);
+	std::tuple<int, int, int> ParseColor(const NumlToken&);
 	std::unique_ptr<NumlElement> ParseElement(NumlDocument*);
 	std::unique_ptr<NumlElement> ParseWindow(NumlDocument*);
 	std::unique_ptr<NumlElement> ParseText(NumlDocument*);
+	std::unique_ptr<NumlElement> ParseRectangle(NumlDocument*);
 	std::unique_ptr<NumlElement> ParseTimer(NumlDocument*);
 	void Consume();
 	[[noreturn]] void ThrowException(NumlParserExceptionType, size_t, size_t, const std::string&) const;

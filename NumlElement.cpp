@@ -1,9 +1,7 @@
-#define NOMINMAX
-
 #include "NumlElement.h"
 #include <vector>
 #include <memory>
-#include <algorithm>
+#include <utility>
 #include "NumlRect.h"
 #include "NumlRuntime.h"
 
@@ -55,17 +53,21 @@ const std::vector<std::unique_ptr<NumlResource>>& NumlItem::GetResources() const
 	return resources;
 }
 
-void NumlItem::SetRect(const NumlRect& newRect) {
+bool NumlItem::SetRect(const NumlRect& newRect) {
+	if (newRect.size.width < 0 || newRect.size.height < 0) return false;
 	rect = newRect;
 	if (rt) rt->OnGeometryChanged(this);
+	return true;
 }
 void NumlItem::SetPoint(const NumlPoint& newPoint) {
 	rect.point = newPoint;
 	if (rt) rt->OnGeometryChanged(this);
 }
-void NumlItem::SetSize(const NumlSize& newSize) {
+bool NumlItem::SetSize(const NumlSize& newSize) {
+	if (newSize.width < 0 || newSize.height < 0) return false;
 	rect.size = newSize;
 	if (rt) rt->OnGeometryChanged(this);
+	return true;
 }
 void NumlItem::SetLeft(int newLeft) {
 	rect.point.left = newLeft;
@@ -75,13 +77,17 @@ void NumlItem::SetTop(int newTop) {
 	rect.point.top = newTop;
 	if (rt) rt->OnGeometryChanged(this);
 }
-void NumlItem::SetWidth(int newWidth) {
+bool NumlItem::SetWidth(int newWidth) {
+	if (newWidth < 0) return false;
 	rect.size.width = newWidth;
 	if (rt) rt->OnGeometryChanged(this);
+	return true;
 }
-void NumlItem::SetHeight(int newHeight) {
+bool NumlItem::SetHeight(int newHeight) {
+	if (newHeight < 0) return false;
 	rect.size.height = newHeight;
 	if (rt) rt->OnGeometryChanged(this);
+	return true;
 }
 
 bool NumlItem::GetVisible() const {
@@ -89,4 +95,5 @@ bool NumlItem::GetVisible() const {
 }
 void NumlItem::SetVisible(bool newVisible) {
 	visible = newVisible;
+	if (rt) rt->OnVisibleChanged(this);
 }

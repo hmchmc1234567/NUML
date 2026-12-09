@@ -35,21 +35,22 @@ public:
 	int GetTop() const;
 	int GetWidth() const;
 	int GetHeight() const;
-	void SetRect(const NumlRect&);
+	bool SetRect(const NumlRect&);
 	void SetPoint(const NumlPoint&);
-	void SetSize(const NumlSize&);
+	bool SetSize(const NumlSize&);
 	void SetLeft(int);
 	void SetTop(int);
-	void SetWidth(int);
-	void SetHeight(int);
+	bool SetWidth(int);
+	bool SetHeight(int);
 	bool GetVisible() const;
 	void SetVisible(bool);
+private:
+	friend class NumlRuntime;
 protected:
 	NumlItem() = default;
 	explicit NumlItem(std::string);
-private:
-	friend class NumlRuntime;
 	NumlRuntime* rt = nullptr;
+private:
 	NumlRect rect;
 	bool visible = true;
 	std::vector<std::unique_ptr<NumlItem>> children;

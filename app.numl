@@ -1,6 +1,5 @@
 <numl>
 	<window>
-		<text id="text" left="100" top="100" width="100" height="100" data="NUML"></text>
-		<timer id="timer" interval="2000"></timer>
+		<rectangle left="100" top="100" width="100" height="100" color="#000000"></rectangle>
 	</window>
 </numl>

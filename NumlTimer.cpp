@@ -21,5 +21,9 @@ void NumlTimer::SetInterval(unsigned int newInterval) {
 
 bool NumlTimer::Start(std::function<void()> fn) {
 	if (!rt) return false;
-	return rt->StartTimer(this, std::move(fn));
+	return rt->StartTimer(this, 1, std::move(fn));
+}
+bool NumlTimer::Repeat(int times, std::function<void()> fn) {
+	if (!rt) return false;
+	return rt->StartTimer(this, times, std::move(fn));
 }

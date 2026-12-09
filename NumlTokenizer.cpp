@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <string>
 #include <vector>
+#include <utility>
 
 NumlTokenizerException::NumlTokenizerException(NumlTokenizerExceptionType type, size_t row, size_t col, std::string msg_)
 	: type(type), row(row), col(col) {

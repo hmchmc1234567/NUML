@@ -10,8 +10,11 @@ public:
 	explicit NumlText(std::string);
 	const std::string& GetData() const;
 	void SetData(const std::string&);
+	const std::tuple<int, int, int>& GetColor() const;
+	bool SetColor(const std::tuple<int, int, int>&);
 private:
 	std::string data;
+	std::tuple<int, int, int> color = { 0, 0, 0 };
 };
 
 #endif

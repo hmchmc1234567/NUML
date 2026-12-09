@@ -145,6 +145,7 @@
     <ClInclude Include="NumlFileLoader.h" />
     <ClInclude Include="NumlRect.h" />
     <ClInclude Include="NumlParser.h" />
+    <ClInclude Include="NumlRectangle.h" />
     <ClInclude Include="NumlRoot.h" />
     <ClInclude Include="NumlRuntime.h" />
     <ClInclude Include="NumlText.h" />
@@ -162,6 +163,7 @@
     <ClCompile Include="NumlElement.cpp" />
     <ClCompile Include="NumlFileLoader.cpp" />
     <ClCompile Include="NumlParser.cpp" />
+    <ClCompile Include="NumlRectangle.cpp" />
     <ClCompile Include="NumlRuntime.cpp" />
     <ClCompile Include="NumlText.cpp" />
     <ClCompile Include="NumlTimer.cpp" />

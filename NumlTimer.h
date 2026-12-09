@@ -11,6 +11,7 @@ public:
 	unsigned int GetInterval() const;
 	void SetInterval(unsigned int);
 	bool Start(std::function<void()>);
+	bool Repeat(int, std::function<void()>);
 private:
 	unsigned int interval = 1000;
 	friend class NumlRuntime;
