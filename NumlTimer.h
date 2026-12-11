@@ -13,7 +13,7 @@ public:
 	bool Start(std::function<void()>);
 	bool Repeat(int, std::function<void()>);
 private:
-	unsigned int interval = 1000;
+	unsigned int interval = 0;
 	friend class NumlRuntime;
 	NumlRuntime* rt = nullptr;
 };

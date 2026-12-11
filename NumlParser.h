@@ -7,10 +7,10 @@
 #include <memory>
 #include <utility>
 #include <vector>
-#include <tuple>
 #include "NumlToken.h"
 #include "NumlElement.h"
 #include "NumlDocument.h"
+#include "NumlColor.h"
 
 enum class NumlParserExceptionType {
 	UnknownTag,
@@ -46,7 +46,7 @@ private:
 	bool ParseBool(const NumlToken&);
 	int ParseInt(const NumlToken&);
 	unsigned int ParseUint(const NumlToken&);
-	std::tuple<int, int, int> ParseColor(const NumlToken&);
+	NumlColor ParseColor(const NumlToken&);
 	std::unique_ptr<NumlElement> ParseElement(NumlDocument*);
 	std::unique_ptr<NumlElement> ParseWindow(NumlDocument*);
 	std::unique_ptr<NumlElement> ParseText(NumlDocument*);

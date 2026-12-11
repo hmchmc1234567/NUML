@@ -16,6 +16,7 @@
 #include "NumlText.h"
 #include "NumlRectangle.h"
 #include "NumlTimer.h"
+#include "NumlColor.h"
 
 template<class T, class U>
 static std::unique_ptr<T> CastUnique(std::unique_ptr<U>& src) {
@@ -116,12 +117,12 @@ unsigned int NumlParser::ParseUint(const NumlToken& t) {
 	}
 	return res;
 }
-std::tuple<int, int, int> NumlParser::ParseColor(const NumlToken& t) {
-	if (t.value.size() != 7 || t.value[0] != '#') {
+NumlColor NumlParser::ParseColor(const NumlToken& t) {
+	if ((t.value.size() != 7 && t.value.size() != 9) || t.value[0] != '#') {
 		std::string errorMsg = "'" + t.value + "' is not a color";
 		ThrowException(NumlParserExceptionType::InvalidAttributeValue, t.row, t.col, errorMsg);
 	}
-	int r, g, b;
+	unsigned int r, g, b, a = 255;
 	auto* rStart = t.value.data() + 1;
 	auto* rEnd = rStart + 2;
 	auto* gStart = t.value.data() + 3;
@@ -131,15 +132,21 @@ std::tuple<int, int, int> NumlParser::ParseColor(const NumlToken& t) {
 	auto [rPtr, rEc] = std::from_chars(rStart, rEnd, r, 16);
 	auto [gPtr, gEc] = std::from_chars(gStart, gEnd, g, 16);
 	auto [bPtr, bEc] = std::from_chars(bStart, bEnd, b, 16);
-	if (rEc != std::errc{} || gEc != std::errc{} || bEc != std::errc{}) {
+	if (rEc != std::errc{} || gEc != std::errc{} || bEc != std::errc{}
+		|| rPtr != rEnd || gPtr != gEnd || bPtr != bEnd) {
 		std::string errorMsg = "'" + t.value + "' is not a color";
 		ThrowException(NumlParserExceptionType::InvalidAttributeValue, t.row, t.col, errorMsg);
 	}
-	if (rPtr != rEnd || gPtr != gEnd || bPtr != bEnd) {
-		std::string errorMsg = "'" + t.value + "' is not a color";
-		ThrowException(NumlParserExceptionType::InvalidAttributeValue, t.row, t.col, errorMsg);
+	if (t.value.size() == 9) {
+		auto* aStart = t.value.data() + 7;
+		auto* aEnd = aStart + 2;
+		auto [aPtr, aEc] = std::from_chars(aStart, aEnd, a, 16);
+		if (aEc != std::errc{} || aPtr != aEnd) {
+			std::string errorMsg = "'" + t.value + "' is not a color";
+			ThrowException(NumlParserExceptionType::InvalidAttributeValue, t.row, t.col, errorMsg);
+		}
 	}
-	return { r, g, b };
+	return { static_cast<int>(r), static_cast<int>(g), static_cast<int>(b), static_cast<int>(a) };
 }
 
 std::unique_ptr<NumlElement> NumlParser::ParseElement(NumlDocument* document) {
@@ -183,7 +190,7 @@ std::unique_ptr<NumlElement> NumlParser::ParseWindow(NumlDocument* document) {
 		if (name == "left") window->SetLeft(ParseInt(value));
 		else if (name == "top") window->SetTop(ParseInt(value));
 		else if (name == "width") {
-			unsigned int width = ParseUint(value);
+			const unsigned int width = ParseUint(value);
 			if (width > static_cast<unsigned int>(INT_MAX))
 				ThrowException(
 					NumlParserExceptionType::InvalidAttributeValue,
@@ -191,7 +198,7 @@ std::unique_ptr<NumlElement> NumlParser::ParseWindow(NumlDocument* document) {
 			window->SetWidth(width);
 		}
 		else if (name == "height") {
-			unsigned int height = ParseUint(value);
+			const unsigned int height = ParseUint(value);
 			if (height > static_cast<unsigned int>(INT_MAX))
 				ThrowException(
 					NumlParserExceptionType::InvalidAttributeValue,
@@ -205,7 +212,6 @@ std::unique_ptr<NumlElement> NumlParser::ParseWindow(NumlDocument* document) {
 		}
 	}
 	while (pos < src.size() && src[pos].type != NumlTokenType::TagClose) {
-		const NumlToken& o = src[pos];
 		auto elem = ParseElement(document);
 		if (auto item = CastUnique<NumlItem>(elem)) window->AddChild(std::move(item));
 		else if (auto res = CastUnique<NumlResource>(elem)) window->AddResource(std::move(res));
@@ -243,7 +249,7 @@ std::unique_ptr<NumlElement> NumlParser::ParseText(NumlDocument* document) {
 		if (name == "left") text->SetLeft(ParseInt(value));
 		else if (name == "top") text->SetTop(ParseInt(value));
 		else if (name == "width") {
-			unsigned int width = ParseUint(value);
+			const unsigned int width = ParseUint(value);
 			if (width > static_cast<unsigned int>(INT_MAX))
 				ThrowException(
 					NumlParserExceptionType::InvalidAttributeValue,
@@ -251,7 +257,7 @@ std::unique_ptr<NumlElement> NumlParser::ParseText(NumlDocument* document) {
 			text->SetWidth(width);
 		}
 		else if (name == "height") {
-			unsigned int height = ParseUint(value);
+			const unsigned int height = ParseUint(value);
 			if (height > static_cast<unsigned int>(INT_MAX))
 				ThrowException(
 					NumlParserExceptionType::InvalidAttributeValue,
@@ -266,7 +272,6 @@ std::unique_ptr<NumlElement> NumlParser::ParseText(NumlDocument* document) {
 		}
 	}
 	while (pos < src.size() && src[pos].type != NumlTokenType::TagClose) {
-		const NumlToken& o = src[pos];
 		auto elem = ParseElement(document);
 		if (auto item = CastUnique<NumlItem>(elem)) text->AddChild(std::move(item));
 		else if (auto res = CastUnique<NumlResource>(elem)) text->AddResource(std::move(res));
@@ -304,7 +309,7 @@ std::unique_ptr<NumlElement> NumlParser::ParseRectangle(NumlDocument* document) 
 		if (name == "left") rectangle->SetLeft(ParseInt(value));
 		else if (name == "top") rectangle->SetTop(ParseInt(value));
 		else if (name == "width") {
-			unsigned int width = ParseUint(value);
+			const unsigned int width = ParseUint(value);
 			if (width > static_cast<unsigned int>(INT_MAX))
 				ThrowException(
 					NumlParserExceptionType::InvalidAttributeValue,
@@ -312,7 +317,7 @@ std::unique_ptr<NumlElement> NumlParser::ParseRectangle(NumlDocument* document) 
 			rectangle->SetWidth(width);
 		}
 		else if (name == "height") {
-			unsigned int height = ParseUint(value);
+			const unsigned int height = ParseUint(value);
 			if (height > static_cast<unsigned int>(INT_MAX))
 				ThrowException(
 					NumlParserExceptionType::InvalidAttributeValue,
@@ -320,13 +325,29 @@ std::unique_ptr<NumlElement> NumlParser::ParseRectangle(NumlDocument* document) 
 			rectangle->SetHeight(height);
 		}
 		else if (name == "color") rectangle->SetColor(ParseColor(value));
+		else if (name == "border-width") {
+			const unsigned int borderWidth = ParseUint(value);
+			if (borderWidth > static_cast<unsigned int>(INT_MAX))
+				ThrowException(
+					NumlParserExceptionType::InvalidAttributeValue,
+					value.row, value.col, "Attribute 'border-width' of <rectangle> must be within [0, 2147483647]");
+			rectangle->SetBorderWidth(borderWidth);
+		}
+		else if (name == "border-color") rectangle->SetBorderColor(ParseColor(value));
+		else if (name == "border-radius") {
+			const unsigned int borderRadius = ParseUint(value);
+			if (borderRadius > static_cast<unsigned int>(INT_MAX))
+				ThrowException(
+					NumlParserExceptionType::InvalidAttributeValue,
+					value.row, value.col, "Attribute 'border-radius' of <rectangle> must be within [0, 2147483647]");
+			rectangle->SetBorderRadius(borderRadius);
+		}
 		else {
 			std::string errorMsg = "Unknown attribute '" + value.name + "' for element <rectangle>";
 			ThrowException(NumlParserExceptionType::UnknownAttribute, value.row, value.col, errorMsg);
 		}
 	}
 	while (pos < src.size() && src[pos].type != NumlTokenType::TagClose) {
-		const NumlToken& o = src[pos];
 		auto elem = ParseElement(document);
 		if (auto item = CastUnique<NumlItem>(elem)) rectangle->AddChild(std::move(item));
 		else if (auto res = CastUnique<NumlResource>(elem)) rectangle->AddResource(std::move(res));

@@ -140,6 +140,7 @@
     </Manifest>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClInclude Include="NumlColor.h" />
     <ClInclude Include="NumlDocument.h" />
     <ClInclude Include="NumlElement.h" />
     <ClInclude Include="NumlFileLoader.h" />

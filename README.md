@@ -1,6 +1,6 @@
 # NUML (New Ui Markup Language) Document dev.0.3
 
-[B站视频链接](https://www.bilibili.com/video/BV1bpCezqEDX/)
+[B站视频链接](https://www.bilibili.com/video/BV1wECWzhE26/)
 
 ## 本版bug修复
 
@@ -38,8 +38,8 @@
 |`id`|无|
 |`left`|"0"|
 |`top`|"0"|
-|`width`|`"300"`|
-|`height`|`"300"`|
+|`width`|`"0"`|
+|`height`|`"0"`|
 |`visible`|`"true"`|
 
 #### 嵌套行为
@@ -55,11 +55,11 @@
 |`id`|无|
 |`left`|`"0"`|
 |`top`|`"0"`|
-|`width`|`"300"`|
-|`height`|`"300"`|
+|`width`|`"0"`|
+|`height`|`"0"`|
 |`visible`|`"true"`|
 |`data`|`""`|
-|`color`|`"#000000"`|
+|`color`|`"#000000FF"`|
 
 #### 嵌套行为
 
@@ -74,10 +74,13 @@
 |`id`|无|
 |`left`|`"0"`|
 |`top`|`"0"`|
-|`width`|`"300"`|
-|`height`|`"300"`|
+|`width`|`"0"`|
+|`height`|`"0"`|
 |`visible`|`"true"`|
-|`color`|`"#FFFFFF"`|
+|`color`|`"#FFFFFFFF"`|
+|`border-width`|`"0"`|
+|`border-color`|`"#000000FF"`|
+|`border-radius`|`"0"`|
 
 #### 嵌套行为
 
@@ -90,7 +93,7 @@
 |名称|默认值|
 |-|-|
 |`id`|无|
-|`interval`|`"1000"`|
+|`interval`|`"0"`|
 
 注：`interval`单位为ms。
 

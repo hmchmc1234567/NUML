@@ -32,7 +32,7 @@ std::vector<NumlToken> NumlTokenizer::Tokenize() {
 			std::string errorMsg = std::string("Unexpected character '") + src[pos] + "'";
 			ThrowException(NumlTokenizerExceptionType::UnexpectedChar, row, col, errorMsg); 
 		}
-		auto tag = ReadTag();
+		const auto tag = ReadTag();
 		tokens.insert(tokens.end(), tag.begin(), tag.end());
 	}
 	return tokens;
@@ -61,8 +61,8 @@ std::vector<NumlToken> NumlTokenizer::ReadTag() {
 		Consume();
 	}
 	SkipWhitespace();
-	size_t start = pos;
-	size_t startRow = row, startCol = col;
+	const size_t start = pos;
+	const size_t startRow = row, startCol = col;
 	while (pos < src.size() && src[pos] != '>' && !std::isspace(static_cast<unsigned char>(src[pos]))) {
 		if (!std::isalnum(static_cast<unsigned char>(src[pos])) && src[pos] != '-') {
 			std::string errorMsg = std::string("Unexpected character '") + src[pos] + "'";
@@ -99,10 +99,10 @@ NumlToken NumlTokenizer::ReadAttribute(size_t r, size_t c) {
 		std::string errorMsg = std::string("Unexpected character '") + src[pos] + "'";
 		ThrowException(NumlTokenizerExceptionType::UnexpectedChar, row, col, errorMsg);
 	}
-	size_t start = pos;
-	size_t startRow = row, startCol = col;
+	const size_t start = pos;
+	const size_t startRow = row, startCol = col;
 	while (pos < src.size() && (std::isalnum(static_cast<unsigned char>(src[pos])) || src[pos] == '-')) Consume();
-	std::string name = src.substr(start, pos - start);
+	const std::string name = src.substr(start, pos - start);
 	SkipWhitespace();
 	if (pos >= src.size())
 		ThrowException(NumlTokenizerExceptionType::UnclosedTag, r, c, "Unclosed tag");
@@ -118,14 +118,14 @@ NumlToken NumlTokenizer::ReadAttribute(size_t r, size_t c) {
 		std::string errorMsg = std::string("Expect '\"' or ''', but got '") + src[pos] + "'";
 		ThrowException(NumlTokenizerExceptionType::UnexpectedChar, row, col, errorMsg);
 	}
-	char quote = src[pos];
-	size_t quoteRow = row, quoteCol = col;
+	const char quote = src[pos];
+	const size_t quoteRow = row, quoteCol = col;
 	Consume();
-	size_t valueStart = pos;
+	const size_t valueStart = pos;
 	while (pos < src.size() && src[pos] != quote && src[pos] != '\n') Consume();
 	if (pos >= src.size() || src[pos] == '\n')
 		ThrowException(NumlTokenizerExceptionType::UnclosedString, quoteRow, quoteCol, "Unclosed string");
-	std::string value = src.substr(valueStart, pos - valueStart);
+	const std::string value = src.substr(valueStart, pos - valueStart);
 	Consume();
 	return NumlToken(NumlTokenType::Attribute, startRow, startCol, name, value);
 }

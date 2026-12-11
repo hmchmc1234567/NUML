@@ -27,23 +27,54 @@ static void RenderChildren(
 	for (auto& child : item->GetChildren()) {
 		if (dynamic_cast<NumlWindow*>(child.get())) continue;
 		if (!child->GetVisible()) continue;
+		const int width = child->GetWidth();
+		const int height = child->GetHeight();
 		const FLOAT offsetLeft = left + child->GetLeft();
 		const FLOAT offsetTop = top + child->GetTop();
-		const auto rect = D2D1::RectF(
-			offsetLeft, offsetTop,
-			offsetLeft + child->GetWidth(), offsetTop + child->GetHeight());
-		if (auto* text = dynamic_cast<NumlText*>(child.get())) {
-			const auto& [r, g, b] = text->GetColor();
-			brush->SetColor(D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f));
+		const FLOAT offsetRight = offsetLeft + width;
+		const FLOAT offsetBottom = offsetTop + height;
+		const auto rect = D2D1::RectF(offsetLeft, offsetTop, offsetRight, offsetBottom);
+		if (auto* text = dynamic_cast<const NumlText*>(child.get())) {
+			const auto& [r, g, b, a] = text->GetColor();
+			brush->SetColor(D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f));
 			std::wstring ws(text->GetData().size() + 1, L'\0');
 			size_t n = NumlUtf8ToWide(text->GetData().c_str(), ws.data(), ws.size());
 			ws.resize(n ? n - 1 : 0);
 			target->DrawTextW(ws.c_str(), static_cast<UINT32>(ws.size()), format, rect, brush);
 		}
-		if (auto* rectangle = dynamic_cast<NumlRectangle*>(child.get())) {
-			const auto& [r, g, b] = rectangle->GetColor();
-			brush->SetColor(D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f));
-			target->FillRectangle(rect, brush);
+		if (auto* rectangle = dynamic_cast<const NumlRectangle*>(child.get())) {
+			const auto& [r, g, b, a] = rectangle->GetColor();
+			brush->SetColor(D2D1::ColorF(r / 255.f, g / 255.f, b / 255.f, a / 255.f));
+			const int borderRadius = rectangle->GetBorderRadius();
+			const FLOAT effectRadius = std::min({
+				static_cast<FLOAT>(borderRadius), width / 2.f, height / 2.f });
+			const int borderWidth = rectangle->GetBorderWidth();
+			const FLOAT effectBorderWidth = std::min({
+				static_cast<FLOAT>(borderWidth), width / 2.f, height / 2.f });
+			if (effectBorderWidth * 2LL < width && effectBorderWidth * 2LL < height) {
+				const auto innerRect = D2D1::RectF(
+					offsetLeft + effectBorderWidth, offsetTop + effectBorderWidth,
+					offsetRight - effectBorderWidth, offsetBottom - effectBorderWidth);
+				const FLOAT innerRadius = std::max(0.f, effectRadius - effectBorderWidth);
+				if (innerRadius) {
+					const auto innerRoundedRect = D2D1::RoundedRect(innerRect, innerRadius, innerRadius);
+					target->FillRoundedRectangle(innerRoundedRect, brush);
+				}
+				else target->FillRectangle(innerRect, brush);
+			}
+			if (effectBorderWidth) {
+				const auto& [br, bg, bb, ba] = rectangle->GetBorderColor();
+				brush->SetColor(D2D1::ColorF(br / 255.f, bg / 255.f, bb / 255.f, ba / 255.f));
+				const FLOAT half = effectBorderWidth / 2.f;
+				const auto borderRect = D2D1::RectF(
+					offsetLeft + half, offsetTop + half, offsetRight - half, offsetBottom - half);
+				if (effectRadius) {
+					const FLOAT pathRadius = std::max(0.f, effectRadius - half);
+					const auto borderRoundedRect = D2D1::RoundedRect(borderRect, pathRadius, pathRadius);
+					target->DrawRoundedRectangle(borderRoundedRect, brush, effectBorderWidth);
+				}
+				else target->DrawRectangle(borderRect, brush, effectBorderWidth);
+			}
 		}
 		RenderChildren(target, brush, child.get(), offsetLeft, offsetTop, format);
 	}
@@ -273,7 +304,7 @@ LRESULT CALLBACK NumlRuntime::ChildProc(HWND hWnd, UINT msg, WPARAM wParam, LPAR
 		if (it == self->timers.end()) return 0;
 		if (it->second.remainder > 0 && !(--it->second.remainder)) {
 			KillTimer(hWnd, wParam);
-			auto fn = std::move(it->second.fn);
+			const auto fn = std::move(it->second.fn);
 			it->second.fn = nullptr;
 			if (fn) {
 				try {
@@ -285,7 +316,7 @@ LRESULT CALLBACK NumlRuntime::ChildProc(HWND hWnd, UINT msg, WPARAM wParam, LPAR
 			}
 		}
 		else {
-			auto fn = it->second.fn;
+			const auto fn = it->second.fn;
 			if (fn) {
 				try {
 					fn();
@@ -354,7 +385,7 @@ LRESULT CALLBACK NumlRuntime::MsgHostProc(HWND hWnd, UINT msg, WPARAM wParam, LP
 		if (it == self->timers.end()) return 0;
 		if (it->second.remainder > 0 && !(--it->second.remainder)) {
 			KillTimer(hWnd, wParam);
-			auto fn = std::move(it->second.fn);
+			const auto fn = std::move(it->second.fn);
 			it->second.fn = nullptr;
 			if (fn) {
 				try {
@@ -366,7 +397,7 @@ LRESULT CALLBACK NumlRuntime::MsgHostProc(HWND hWnd, UINT msg, WPARAM wParam, LP
 			}
 		}
 		else {
-			auto fn = it->second.fn;
+			const auto fn = it->second.fn;
 			if (fn) {
 				try {
 					fn();

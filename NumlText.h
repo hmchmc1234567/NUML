@@ -3,6 +3,7 @@
 
 #include <string>
 #include "NumlElement.h"
+#include "NumlColor.h"
 
 class NumlText : public NumlItem {
 public:
@@ -10,11 +11,11 @@ public:
 	explicit NumlText(std::string);
 	const std::string& GetData() const;
 	void SetData(const std::string&);
-	const std::tuple<int, int, int>& GetColor() const;
-	bool SetColor(const std::tuple<int, int, int>&);
+	const NumlColor& GetColor() const;
+	bool SetColor(const NumlColor&);
 private:
 	std::string data;
-	std::tuple<int, int, int> color = { 0, 0, 0 };
+	NumlColor color = { 0, 0, 0, 255 };
 };
 
 #endif
