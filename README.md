@@ -1,17 +1,10 @@
-# NUML (New Ui Markup Language) Document dev.0.3
+# NUML (New Ui Markup Language) Document dev.0.4
 
 [B站视频链接](https://www.bilibili.com/video/BV1wECWzhE26/)
 
-## 本版bug修复
-
-1. 根的直接子`<timer>`无法工作
-2. 渲染器只渲染`<window>`的直接子元素
-
 ## 本版新增功能
 
-1. `<rectangle>`元素
-2. `<text>`元素的`color`属性
-3. `<timer>`元素的`Repeat`方法
+1. `<rectangle>`元素的`border-width`、`border-color`、`border-radius`属性
 
 ## 语法
 
